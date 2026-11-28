@@ -17,6 +17,7 @@ import os
 import re
 from pathlib import Path
 
+import httpx
 import streamlit as st
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
@@ -82,8 +83,12 @@ def load_embeddings(model_name: str, backend: str):
 
 @st.cache_resource(show_spinner=False)
 def load_llm(model: str, temperature: float):
+    # yt_assistant already forces IPv4 for requests; do the same for httpx.
+    client = httpx.Client(
+        transport=httpx.HTTPTransport(local_address="0.0.0.0"), timeout=60
+    )
     return ChatGroq(model=model, temperature=temperature,
-                    api_key=os.environ.get("GROQ_API_KEY"))
+                    api_key=os.environ.get("GROQ_API_KEY"), http_client=client)
 
 
 @st.cache_resource(show_spinner=False)

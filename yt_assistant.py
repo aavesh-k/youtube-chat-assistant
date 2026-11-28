@@ -54,14 +54,21 @@ import json
 import os
 import re
 import shutil
+import socket
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
+import httpx
+import urllib3.util.connection as urllib3_connection
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
+
+# This network resolves IPv6 first but cannot route it; without this, every
+# YouTube/Groq HTTP call waits ~20s before falling back to IPv4.
+urllib3_connection.allowed_gai_family = lambda: socket.AF_INET
 
 try:
     from youtube_transcript_api import (
@@ -415,7 +422,9 @@ class FastEmbedEmbeddings(Embeddings):
     def __init__(self, model_name: str = DEFAULT_EMBED_MODEL):
         from fastembed import TextEmbedding
         self.model_name = model_name
-        self._model = TextEmbedding(model_name=model_name)
+        self._model = TextEmbedding(
+            model_name=model_name, cache_dir=str(BASE_DIR / "models")
+        )
         self._e5_prefixes = "e5" in model_name.lower()
 
     def embed_documents(self, texts):
@@ -564,7 +573,12 @@ def make_llm(args) -> ChatGroq:
     if not key:
         raise SystemExit("GROQ_API_KEY missing — put it in .env "
                          "(see .env.example). Get one at https://console.groq.com")
-    return ChatGroq(model=args.model, temperature=args.temperature, api_key=key)
+    # local_address forces IPv4 here too; one client is reused across questions.
+    client = httpx.Client(
+        transport=httpx.HTTPTransport(local_address="0.0.0.0"), timeout=60
+    )
+    return ChatGroq(model=args.model, temperature=args.temperature,
+                    api_key=key, http_client=client)
 
 
 def history_messages(history, turns: int = MAX_HISTORY_TURNS) -> list[BaseMessage]:

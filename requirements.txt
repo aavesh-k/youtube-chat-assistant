@@ -11,6 +11,7 @@ youtube-transcript-api==1.2.5
 # default model: qwen/qwen3.8-27b — alternatives: openai/gpt-oss-120b, ...
 # set via GROQ_MODEL or --model
 langchain-groq==1.1.3
+httpx==0.28.1
 
 # Multilingual embeddings (local, shared 50+ language vector space)
 # Primary runtime: sentence-transformers (PyTorch).
