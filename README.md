@@ -18,7 +18,8 @@ YouTube URL / ID
 timestamp-aware chunker  (700 chars / 200 overlap,
    |  every chunk keeps its [start, end] seconds + language + video_id)
    v
-HuggingFaceEmbeddings  paraphrase-multilingual-MiniLM-L12-v2
+multilingual embeddings  paraphrase-multilingual-MiniLM-L12-v2
+   |  sentence-transformers (PyTorch) or fastembed (ONNX) — same model
    |  ONE shared vector space for 50+ languages ->
    |  a question in Hindi retrieves English chunks (and vice-versa)
    v
@@ -53,11 +54,36 @@ python -m streamlit run app.py     # note: python -m — see below
 - Answers stream in and every `[mm:ss]` timestamp becomes a clickable link
   that opens the video at that exact moment; "Source excerpts" expanders show
   the chunks used.
-- Settings live in the sidebar (Groq model, embedding model, transcript
-  language preference, k) — changing retrieval settings transparently rebuilds
-  the index via the meta.json config hash; "Rebuild index" does it manually.
+- Settings live in the sidebar (Groq model, embedding model, embedding runtime,
+  transcript language preference, k) — changing retrieval settings
+  transparently rebuilds the index via the meta.json config hash; "Rebuild
+  index" does it manually.
 - On machines where an Application Control policy blocks `streamlit.exe`,
   use `python -m streamlit run app.py` (works everywhere).
+
+### Troubleshooting: Application Control blocks PyTorch
+
+If embeddings fail with:
+
+```
+OSError: [WinError 4551] An Application Control policy has blocked this file.
+Error loading "...\torch\lib\torch_python.dll"
+```
+
+Windows Smart App Control (or a WDAC policy) is blocking PyTorch's DLLs. The
+app handles this automatically: with the default runtime `auto` it falls back
+to **fastembed**, which runs the *same* multilingual models through ONNX
+(`onnxruntime`) without torch — retrieval quality is unchanged. To force a
+runtime explicitly:
+
+```powershell
+python yt_assistant.py YOUR_VIDEO_ID --embed-backend fastembed
+python yt_assistant.py YOUR_VIDEO_ID --embed-backend sentence-transformers
+```
+
+The web UI has the same choice under **Embedding runtime**. Because the runtime
+is part of the index config hash, switching it rebuilds the index
+automatically.
 
 ### Terminal CLI
 
@@ -82,7 +108,8 @@ Interactive commands:
 
 Useful flags: `--lang en,hi` (transcript language preference),
 `--k 6` / `--fetch-k 24` (retrieval breadth), `--model`, `--embed-model`,
-`--fresh` (force index rebuild), `--show-sources`.
+`--embed-backend auto|sentence-transformers|fastembed`, `--fresh` (force index
+rebuild), `--show-sources`.
 
 ## Design decisions
 

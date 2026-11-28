@@ -42,6 +42,8 @@ EMBED_CHOICES = [
     "sentence-transformers/paraphrase-multilingual-mpnet-base-v2",  # better, slower
 ]
 
+EMBED_BACKENDS = ["auto", "sentence-transformers", "fastembed"]
+
 
 # ---------------------------------------------------------------------------
 # Streamlit-cached resources (loaded once per process, not per rerun)
@@ -57,6 +59,7 @@ def _args_for(video_id: str, **settings) -> argparse.Namespace:
         video=video_id,
         index_dir=str(Path(settings["index_dir"])),
         embed_model=settings["embed_model"],
+        embed_backend=settings.get("embed_backend", "auto"),
         chunk_size=int(settings["chunk_size"]),
         chunk_overlap=int(settings["chunk_overlap"]),
         lang=settings["lang"],
@@ -72,8 +75,9 @@ def _args_for(video_id: str, **settings) -> argparse.Namespace:
 
 
 @st.cache_resource(show_spinner=False)
-def load_embeddings(model_name: str):
-    return yta.HuggingFaceEmbeddings(model_name=model_name)
+def load_embeddings(model_name: str, backend: str):
+    """(embeddings, resolved_backend, resolved_model) — torch or ONNX fallback."""
+    return yta.create_embeddings(model_name, backend)
 
 
 @st.cache_resource(show_spinner=False)
@@ -84,18 +88,24 @@ def load_llm(model: str, temperature: float):
 
 @st.cache_resource(show_spinner=False)
 def load_store(video_id: str, index_dir: str, embed_model: str,
-               chunk_size: int, chunk_overlap: int, lang: str,
-               rebuild_counter: int):
+               embed_backend: str, chunk_size: int, chunk_overlap: int,
+               lang: str, rebuild_counter: int):
     """
     Cached per (video, settings) — the meta.json hash inside
     yt_assistant.get_vector_store already guards against stale indexes.
     rebuild_counter forces a manual rebuild via the sidebar button.
+
+    Returns (store, transcript_language, resolved_backend, resolved_model).
     """
-    embeddings = load_embeddings(embed_model)
-    args = _args_for(video_id, index_dir=index_dir, embed_model=embed_model,
+    embeddings, resolved_backend, resolved_model = load_embeddings(
+        embed_model, embed_backend)
+    args = _args_for(video_id, index_dir=index_dir,
+                     embed_model=resolved_model,
+                     embed_backend=resolved_backend,
                      chunk_size=chunk_size, chunk_overlap=chunk_overlap,
                      lang=lang, k=6, model="x", rebuild_counter=rebuild_counter)
-    return yta.get_vector_store(args, video_id, embeddings)
+    store, language = yta.get_vector_store(args, video_id, embeddings)
+    return store, language, resolved_backend, resolved_model
 
 
 def read_index_meta(video_id: str, index_dir: str):
@@ -188,6 +198,10 @@ with st.sidebar:
 
     model = st.text_input("Groq model", value=yta.DEFAULT_MODEL)
     embed_model = st.selectbox("Embedding model", EMBED_CHOICES, index=0)
+    embed_backend = st.selectbox(
+        "Embedding runtime", EMBED_BACKENDS, index=0,
+        help="auto = try PyTorch, fall back to ONNX/fastembed if the machine "
+             "blocks torch DLLs (e.g. Windows Smart App Control).")
     lang = st.text_input("Preferred caption language(s)",
                          value=yta.DEFAULT_TRANSCRIPT_LANGS,
                          help="Comma separated, e.g. en,hi — used when the "
@@ -225,10 +239,11 @@ else:
 # index ----------------------------------------------------------------------
 try:
     with st.spinner("Loading / building the index…"):
-        store, _ = load_store(
+        store, _, resolved_backend, resolved_model = load_store(
             video_id=video_id,
             index_dir=str(BASE_DIR / "chroma_db"),
             embed_model=embed_model,
+            embed_backend=embed_backend,
             chunk_size=yta.DEFAULT_CHUNK_SIZE,
             chunk_overlap=yta.DEFAULT_CHUNK_OVERLAP,
             lang=lang,
@@ -255,7 +270,8 @@ with st.sidebar:
             f"{' (auto captions)' if meta.get('auto_captions') else ''}\n"
             f"- **Chunks:** {meta.get('chunk_count', '?')}\n"
             f"- **Index built:** {meta.get('built_at', '?')}\n"
-            f"- **Embed model:** {meta.get('embed_model', '?').rsplit('/', 1)[-1]}"
+            f"- **Embed model:** {meta.get('embed_model', '?').rsplit('/', 1)[-1]}\n"
+            f"- **Embed runtime:** {meta.get('embed_backend', resolved_backend)}"
         )
 
 # chat -----------------------------------------------------------------------

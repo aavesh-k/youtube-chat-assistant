@@ -77,11 +77,11 @@ try:
     )
     from langchain_chroma import Chroma
     from langchain_core.documents import Document
+    from langchain_core.embeddings import Embeddings
     from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
     from langchain_core.output_parsers import StrOutputParser
     from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
     from langchain_groq import ChatGroq
-    from langchain_huggingface import HuggingFaceEmbeddings
 except ImportError:
     sys.exit("Missing dependencies — run:  pip install -r requirements.txt")
 
@@ -398,14 +398,94 @@ def format_docs(docs) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Embeddings — torch backend with automatic ONNX (fastembed) fallback
+# ---------------------------------------------------------------------------
+# Why the fallback exists: on some Windows machines an Application Control
+# policy (Smart App Control / WDAC) blocks PyTorch's DLLs with
+# "An Application Control policy has blocked this file ... torch_python.dll".
+# fastembed runs the SAME multilingual sentence-transformers models through
+# ONNX (onnxruntime), so retrieval quality is unchanged without torch.
+
+FASTEMBED_HINT = "pip install fastembed"
+
+
+class FastEmbedEmbeddings(Embeddings):
+    """ONNX (fastembed) implementation of LangChain's Embeddings interface."""
+
+    def __init__(self, model_name: str = DEFAULT_EMBED_MODEL):
+        from fastembed import TextEmbedding
+        self.model_name = model_name
+        self._model = TextEmbedding(model_name=model_name)
+        self._e5_prefixes = "e5" in model_name.lower()
+
+    def embed_documents(self, texts):
+        prepared = [f"passage: {t}" if self._e5_prefixes else t for t in texts]
+        return [list(map(float, vec)) for vec in self._model.embed(prepared)]
+
+    def embed_query(self, text):
+        if self._e5_prefixes:
+            vec = next(iter(self._model.query_embed(f"query: {text}")))
+        else:
+            vec = next(iter(self._model.embed([text])))
+        return list(map(float, vec))
+
+
+def create_embeddings(model_name: str | None = None, backend: str = "auto"):
+    """
+    Build the embeddings object; returns (embeddings, resolved_backend,
+    resolved_model). `auto` tries sentence-transformers (torch) first and
+    falls back to fastembed (ONNX) when torch can't load — e.g. Smart App
+    Control blocking torch DLLs.
+    """
+    model = (model_name or DEFAULT_EMBED_MODEL).strip()
+    backend = (backend or "auto").strip().lower()
+
+    if backend in ("auto", "sentence-transformers", "st", "torch"):
+        try:
+            from langchain_huggingface import HuggingFaceEmbeddings
+            return (HuggingFaceEmbeddings(model_name=model),
+                    "sentence-transformers", model)
+        except Exception as exc:
+            if backend != "auto":
+                raise SystemExit(
+                    f"sentence-transformers backend failed for {model!r}: "
+                    f"{type(exc).__name__}: {exc}\n"
+                    f"  Try --embed-backend fastembed (ONNX), or fix the "
+                    f"torch / Application Control issue.")
+            print(f"[embed] sentence-transformers/torch unavailable "
+                  f"({type(exc).__name__}) — falling back to ONNX/fastembed")
+    if backend in ("auto", "fastembed", "onnx"):
+        try:
+            return FastEmbedEmbeddings(model), "fastembed", model
+        except Exception as exc:
+            raise SystemExit(
+                f"fastembed backend failed for {model!r}: "
+                f"{type(exc).__name__}: {exc}\n"
+                f"  Install it ({FASTEMBED_HINT}) or pick a supported model "
+                f"via --embed-model (default: {DEFAULT_EMBED_MODEL}).")
+    raise SystemExit(f"unknown embedding backend {backend!r} "
+                     f"(use: auto, sentence-transformers, fastembed)")
+
+
+def make_embeddings(args):
+    """create_embeddings() + record the resolved backend/model on args so the
+    index config hash reflects exactly what produced the vectors."""
+    embeddings, backend, model = create_embeddings(args.embed_model,
+                                                   args.embed_backend)
+    args.embed_backend, args.embed_model = backend, model
+    return embeddings
+
+
+# ---------------------------------------------------------------------------
 # Vector store (Chroma) — persistent per video, self-invalidating on config change
 # ---------------------------------------------------------------------------
 
 def index_config_hash(args) -> str:
     """Anything that changes retrieval behaviour invalidates the index."""
     payload = {
-        "schema": 3,
+        "schema": 4,
         "embed_model": args.embed_model,
+        "embed_backend": args.embed_backend,
         "chunk_size": args.chunk_size,
         "chunk_overlap": args.chunk_overlap,
         "lang_pref": args.lang,
@@ -464,6 +544,7 @@ def get_vector_store(args, video_id: str, embeddings) -> tuple[Chroma, str]:
         "language": language,
         "auto_captions": generated,
         "embed_model": args.embed_model,
+        "embed_backend": args.embed_backend,
         "built_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2),
@@ -653,6 +734,10 @@ inside the interactive loop: /video <url|id>   /reset   /quit
     p.add_argument("--embed-model", default=os.environ.get("EMBED_MODEL",
                                                            DEFAULT_EMBED_MODEL),
                    help="sentence-transformers embedding model")
+    p.add_argument("--embed-backend", default=os.environ.get("EMBED_BACKEND", "auto"),
+                   choices=("auto", "sentence-transformers", "fastembed"),
+                   help="embedding runtime: auto tries torch then falls back to "
+                        "ONNX/fastembed (useful when Application Control blocks torch)")
     p.add_argument("--temperature", type=float, default=0.0)
     p.add_argument("--index-dir", default=str(BASE_DIR / "chroma_db"))
     p.add_argument("--fresh", action="store_true", help="force index rebuild")
@@ -665,7 +750,7 @@ inside the interactive loop: /video <url|id>   /reset   /quit
 def run_history_mode(args, video_id: str, questions) -> int:
     """Non-interactive: build (or load) the index once, ask each question."""
     llm = make_llm(args)  # validate the API key BEFORE touching YouTube
-    embeddings = HuggingFaceEmbeddings(model_name=args.embed_model)
+    embeddings = make_embeddings(args)
     store, _ = get_vector_store(args, video_id, embeddings)
     remember_video(args, video_id)
     history: list = []
@@ -679,7 +764,7 @@ def run_history_mode(args, video_id: str, questions) -> int:
 
 
 def interactive(args, video_id: str) -> int:
-    embeddings = HuggingFaceEmbeddings(model_name=args.embed_model)
+    embeddings = make_embeddings(args)
     llm = make_llm(args)
     store, _ = get_vector_store(args, video_id, embeddings)
     remember_video(args, video_id)
