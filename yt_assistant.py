@@ -587,7 +587,7 @@ def make_llm(args) -> ChatGroq:
     key = os.environ.get("GROQ_API_KEY")
     if not key:
         raise SystemExit("GROQ_API_KEY missing — put it in .env "
-                         "(see .env.example). Get one at https://console.groq.com")
+                         "(see README.md). Get one at https://console.groq.com")
     # local_address forces IPv4 here too; one client is reused across questions.
     client = httpx.Client(
         transport=httpx.HTTPTransport(local_address="0.0.0.0"), timeout=60
@@ -741,7 +741,7 @@ def parse_args(argv=None):
         epilog="""examples:
   python yt_assistant.py https://www.youtube.com/watch?v=YOUR_VIDEO_ID        (interactive)
   python yt_assistant.py YOUR_VIDEO_ID --ask "Tell me about LLMOps"           (one shot)
-  python yt_assistant.py YOUR_VIDEO_ID --ask-file test_questions.txt          (batch)
+  python yt_assistant.py YOUR_VIDEO_ID --ask-file questions.txt          (batch)
 
 inside the interactive loop: /video <url|id>   /reset   /quit
 """,
@@ -866,7 +866,7 @@ def main(argv=None) -> int:
                 "\nno video given. Examples:\n"
                 '  python yt_assistant.py https://www.youtube.com/watch?v=YOUR_VIDEO_ID\n'
                 '  python yt_assistant.py YOUR_VIDEO_ID --ask "Tell me about LLMOps"\n'
-                "  python yt_assistant.py YOUR_VIDEO_ID --ask-file test_questions.txt\n"
+                "  python yt_assistant.py YOUR_VIDEO_ID --ask-file questions.txt\n"
                 "  (run  python yt_assistant.py --help  for all options)"
             )
             return 2

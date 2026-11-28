@@ -39,7 +39,7 @@ ChatGroq qwen/qwen3.8-27b  @ temperature 0  -> streams the answer with [mm:ss]
 
 ```powershell
 pip install -r requirements.txt
-copy .env.example .env      # then put your Groq key in .env
+create a .env file with: GROQ_API_KEY=gsk_your_key_here
 ```
 
 ## Run
@@ -90,7 +90,7 @@ automatically.
 ```powershell
 python yt_assistant.py https://www.youtube.com/watch?v=YOUR_VIDEO_ID   # interactive
 python yt_assistant.py YOUR_VIDEO_ID --ask "Tell me about LLMOps"      # one shot
-python yt_assistant.py YOUR_VIDEO_ID --ask-file test_questions.txt     # batch
+python yt_assistant.py YOUR_VIDEO_ID --ask-file questions.txt     # batch
 ```
 
 Tip: `python yt_assistant.py` with **no arguments** reopens the video you last
