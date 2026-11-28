@@ -1,0 +1,39 @@
+# yt_assistant.py — runtime dependencies
+# Pins match the environment the project was built and tested on
+# (Windows, Python 3.14, last checked 2026-11-09).
+#
+# Install with:  pip install -r requirements.txt
+
+# YouTube transcripts (multilingual fetch, incl. auto-translate fallback)
+youtube-transcript-api==1.2.5
+
+# LLM generation (Groq free tier)
+# default model: qwen/qwen3.8-27b — alternatives: openai/gpt-oss-120b, ...
+# set via GROQ_MODEL or --model
+langchain-groq==1.1.3
+
+# Multilingual embeddings (local, shared 50+ language vector space)
+langchain-huggingface==1.2.3
+sentence-transformers==6.2.0
+
+# Vector store: Chroma — local + persistent, through its dedicated
+# (non-deprecated) LangChain integration package
+langchain-chroma==1.1.0
+
+# Prompt/chain plumbing (pulled in transitively; pinned for reproducibility)
+langchain-core==1.7.0
+
+# .env secret loading
+python-dotenv==1.2.2
+
+# Removed vs. the old notebook: langchain-community (sunset/unmaintained)
+# and langchain-text-splitters (yt_assistant.py does timestamp-aware
+# chunking natively: build_chunk_documents).
+
+# Optional: needed to open the legacy notebook in VS Code / Jupyter
+# ipykernel
+
+# Web UI (app.py) — run with:  python -m streamlit run app.py
+# (plain `streamlit run ...` is blocked by an Application Control policy on the
+#  original dev machine; python -m works everywhere)
+streamlit==1.63.0
