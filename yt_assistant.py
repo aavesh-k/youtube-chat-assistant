@@ -56,6 +56,7 @@ import re
 import shutil
 import socket
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -65,6 +66,20 @@ import urllib3.util.connection as urllib3_connection
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
+
+
+def cache_base() -> Path:
+    """Writable root: project folder locally, temp folder on read-only hosts."""
+    probe = BASE_DIR / ".write_test"
+    try:
+        probe.touch()
+        probe.unlink()
+        return BASE_DIR
+    except OSError:
+        root = Path(tempfile.gettempdir()) / "yt_assistant"
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
 
 # This network resolves IPv6 first but cannot route it; without this, every
 # YouTube/Groq HTTP call waits ~20s before falling back to IPv4.
@@ -228,7 +243,7 @@ def ensure_hf_home() -> str:
     hf = os.environ.get("HF_HOME")
     if hf:
         return hf
-    fallback = BASE_DIR / "hf_cache"
+    fallback = cache_base() / "hf_cache"
     fallback.mkdir(exist_ok=True)
     os.environ["HF_HOME"] = str(fallback)
     print(f"[env] HF_HOME not set — using {fallback} "
@@ -423,7 +438,7 @@ class FastEmbedEmbeddings(Embeddings):
         from fastembed import TextEmbedding
         self.model_name = model_name
         self._model = TextEmbedding(
-            model_name=model_name, cache_dir=str(BASE_DIR / "models")
+            model_name=model_name, cache_dir=str(cache_base() / "models")
         )
         self._e5_prefixes = "e5" in model_name.lower()
 
@@ -753,7 +768,7 @@ inside the interactive loop: /video <url|id>   /reset   /quit
                    help="embedding runtime: auto tries torch then falls back to "
                         "ONNX/fastembed (useful when Application Control blocks torch)")
     p.add_argument("--temperature", type=float, default=0.0)
-    p.add_argument("--index-dir", default=str(BASE_DIR / "chroma_db"))
+    p.add_argument("--index-dir", default=str(cache_base() / "chroma_db"))
     p.add_argument("--fresh", action="store_true", help="force index rebuild")
     p.add_argument("--show-sources", action="store_true",
                    help="print retrieved excerpt timestamps after each answer")

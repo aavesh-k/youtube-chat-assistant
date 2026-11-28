@@ -29,6 +29,13 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv()                      # cwd .env ...
 load_dotenv(BASE_DIR / ".env")     # ... and the project .env, wherever cwd is
 
+# On Streamlit Cloud the key lives in app secrets, not a .env file.
+try:
+    if not os.environ.get("GROQ_API_KEY") and "GROQ_API_KEY" in st.secrets:
+        os.environ["GROQ_API_KEY"] = st.secrets["GROQ_API_KEY"]
+except Exception:
+    pass
+
 st.set_page_config(
     page_title="YouTube Assistant",
     page_icon="🎬",
@@ -180,7 +187,8 @@ def set_video_in_state(video_id: str) -> None:
 # env / model caches ---------------------------------------------------------
 yta.ensure_hf_home()
 if not os.environ.get("GROQ_API_KEY"):
-    st.error("GROQ_API_KEY is missing. Put it in `.env` and restart the app.")
+    st.error("GROQ_API_KEY is missing. Put it in `.env` locally, or in "
+             "Streamlit Cloud app secrets.")
     st.stop()
 
 # sidebar --------------------------------------------------------------------
@@ -240,7 +248,7 @@ try:
     with st.spinner("Loading / building the index…"):
         store, _, resolved_backend, resolved_model = load_store(
             video_id=video_id,
-            index_dir=str(BASE_DIR / "chroma_db"),
+            index_dir=str(yta.cache_base() / "chroma_db"),
             embed_model=embed_model,
             embed_backend=embed_backend,
             chunk_size=yta.DEFAULT_CHUNK_SIZE,
@@ -256,7 +264,7 @@ except BaseException as exc:  # get_transcript raises SystemExit for clear cases
 set_video_in_state(video_id)
 llm = load_llm(model, 0.0)
 
-meta = read_index_meta(video_id, str(BASE_DIR / "chroma_db"))
+meta = read_index_meta(video_id, str(yta.cache_base() / "chroma_db"))
 
 with st.sidebar:
     st.divider()

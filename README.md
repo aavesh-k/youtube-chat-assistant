@@ -148,3 +148,19 @@ rebuild), `--show-sources`.
 
 - Linux/macOS users: remove nothing — paths are all relative; `HF_HOME` decides model cache location.
 - `youtube-transcript-api` fetches public captions; respect YouTube's ToS when deploying this to many users.
+
+## Deploy to Streamlit Community Cloud
+
+1. Push this folder to a GitHub repo.
+2. At <https://share.streamlit.io>, choose that repo, branch and `app.py`.
+3. In **App settings → Secrets**, add:
+
+   ```toml
+   GROQ_API_KEY = "gsk_your_key_here"
+   ```
+
+4. Deploy. The app reads the key from Streamlit secrets automatically.
+
+On the cloud, caches go to a temp folder: the first visit downloads the
+~240 MB ONNX model and rebuilds each video's index; later visits are faster
+within the same running container. Free-tier RAM may be tight for long videos.
