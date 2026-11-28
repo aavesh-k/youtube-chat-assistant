@@ -38,13 +38,6 @@ st.set_page_config(
 
 _TS_RE = re.compile(r"\[(\d{1,3}):(\d{2})\]")
 
-EMBED_CHOICES = [
-    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",  # fast default
-    "sentence-transformers/paraphrase-multilingual-mpnet-base-v2",  # better, slower
-]
-
-EMBED_BACKENDS = ["auto", "sentence-transformers", "fastembed"]
-
 
 # ---------------------------------------------------------------------------
 # Streamlit-cached resources (loaded once per process, not per rerun)
@@ -201,17 +194,18 @@ with st.sidebar:
         placeholder="https://www.youtube.com/watch?v=...",
     )
 
-    model = st.text_input("Groq model", value=yta.DEFAULT_MODEL)
-    embed_model = st.selectbox("Embedding model", EMBED_CHOICES, index=0)
-    embed_backend = st.selectbox(
-        "Embedding runtime", EMBED_BACKENDS, index=0,
-        help="auto = try PyTorch, fall back to ONNX/fastembed if the machine "
-             "blocks torch DLLs (e.g. Windows Smart App Control).")
-    lang = st.text_input("Preferred caption language(s)",
-                         value=yta.DEFAULT_TRANSCRIPT_LANGS,
-                         help="Comma separated, e.g. en,hi — used when the "
-                              "video has several. Changing it rebuilds the index.")
-    k = st.slider("Excerpts per answer (k)", 2, 12, yta.DEFAULT_K)
+    # Fixed for users: a typo in a model name or language only breaks the app.
+    model = yta.DEFAULT_MODEL
+    embed_model = yta.DEFAULT_EMBED_MODEL
+    embed_backend = "auto"
+    lang = yta.DEFAULT_TRANSCRIPT_LANGS
+    k = yta.DEFAULT_K
+
+    with st.expander("Settings (fixed)"):
+        st.caption(f"- Chat model: `{model}`")
+        st.caption(f"- Embeddings: `{embed_model.rsplit('/', 1)[-1]}` (auto backend)")
+        st.caption(f"- Captions: `{lang}` · excerpts: `{k}`")
+
     show_sources = st.checkbox("Show source excerpts", value=True)
 
     rebuild_clicked = st.button("Rebuild index (--fresh)",
